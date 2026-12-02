@@ -1,5 +1,17 @@
-import React, { useState } from 'react';
-import { Radio, Volume2, VolumeX, QrCode, Edit2, Check, Bluetooth } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  Radio,
+  Volume2,
+  VolumeX,
+  Edit2,
+  Check,
+  Bluetooth,
+  Smartphone,
+  Clipboard,
+  Mic,
+  Settings,
+  Copy,
+} from 'lucide-react';
 import { DeviceOS, DeviceType } from '../types';
 import { DeviceIcon } from './DeviceIcons';
 
@@ -12,6 +24,13 @@ interface SimpleHeaderProps {
   onToggleMute: () => void;
   onOpenQR: () => void;
   onScanBluetooth: () => void;
+  onToggleClipboard?: () => void;
+  isClipboardOpen?: boolean;
+  clipboardCount?: number;
+  onToggleAudio?: () => void;
+  isAudioOpen?: boolean;
+  audioCount?: number;
+  shareUrl?: string;
   peersCount: number;
 }
 
@@ -24,15 +43,45 @@ export function SimpleHeader({
   onToggleMute,
   onOpenQR,
   onScanBluetooth,
+  onToggleClipboard,
+  isClipboardOpen = false,
+  clipboardCount = 0,
+  onToggleAudio,
+  isAudioOpen = false,
+  audioCount = 0,
+  shareUrl = '',
 }: SimpleHeaderProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [tempName, setTempName] = useState(deviceName);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isSettingsOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setIsSettingsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isSettingsOpen]);
 
   const handleSave = () => {
     if (tempName.trim()) {
       onUpdateDeviceName(tempName.trim());
     }
     setIsEditing(false);
+  };
+
+  const handleCopyShareLink = async () => {
+    if (!shareUrl) return;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {}
   };
 
   return (
@@ -86,32 +135,138 @@ export function SimpleHeader({
           )}
         </div>
 
-        {/* Right Actions: Bluetooth + QR + Mute */}
-        <div className="flex items-center gap-2">
+        {/* Hidden / Discreet Settings Button */}
+        <div className="relative" ref={menuRef}>
           <button
-            onClick={onScanBluetooth}
-            title="Escanear dispositivos por Bluetooth"
-            className="px-2.5 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-850 border border-neutral-800 text-xs font-medium text-neutral-300 hover:text-blue-400 flex items-center gap-1.5 transition-colors cursor-pointer"
+            onClick={() => setIsSettingsOpen((prev) => !prev)}
+            title="Ajustes"
+            aria-label="Ajustes"
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
+              isSettingsOpen
+                ? 'bg-neutral-900 text-neutral-200 opacity-100'
+                : 'text-neutral-600 hover:text-neutral-300 opacity-25 hover:opacity-90'
+            }`}
           >
-            <Bluetooth className="w-3.5 h-3.5 text-blue-400" />
-            <span className="hidden sm:inline">Bluetooth</span>
+            <Settings className="w-4 h-4" />
           </button>
 
-          <button
-            onClick={onOpenQR}
-            className="px-2.5 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-850 border border-neutral-800 text-xs font-medium text-neutral-300 hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <QrCode className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="hidden sm:inline">Conectar</span>
-          </button>
+          {isSettingsOpen && (
+            <div className="absolute right-0 mt-2 w-60 bg-neutral-900 border border-neutral-800 rounded-2xl p-1.5 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-150">
+              <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+                Ajustes y herramientas
+              </div>
 
-          <button
-            onClick={onToggleMute}
-            title={isMuted ? 'Activar sonido' : 'Silenciar'}
-            className="w-7 h-7 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-900 flex items-center justify-center transition-colors cursor-pointer"
-          >
-            {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-          </button>
+              {onToggleClipboard && (
+                <button
+                  onClick={() => {
+                    onToggleClipboard();
+                    setIsSettingsOpen(false);
+                  }}
+                  className={`w-full px-3 py-2 rounded-xl text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                    isClipboardOpen
+                      ? 'bg-cyan-500/15 text-cyan-300'
+                      : 'text-neutral-200 hover:bg-neutral-800/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Clipboard className="w-4 h-4 text-cyan-400" />
+                    <span>Portapapeles</span>
+                  </span>
+                  {clipboardCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[10px] font-mono">
+                      {clipboardCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              {onToggleAudio && (
+                <button
+                  onClick={() => {
+                    onToggleAudio();
+                    setIsSettingsOpen(false);
+                  }}
+                  className={`w-full px-3 py-2 rounded-xl text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                    isAudioOpen
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : 'text-neutral-200 hover:bg-neutral-800/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Mic className="w-4 h-4 text-emerald-400" />
+                    <span>Audio / Nota de voz</span>
+                  </span>
+                  {audioCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-mono">
+                      {audioCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              <button
+                onClick={() => {
+                  onScanBluetooth();
+                  setIsSettingsOpen(false);
+                }}
+                className="w-full px-3 py-2 rounded-xl text-xs font-medium text-neutral-200 hover:bg-neutral-800/80 flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                <Bluetooth className="w-4 h-4 text-blue-400" />
+                <span>Buscar por Bluetooth</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  onOpenQR();
+                  setIsSettingsOpen(false);
+                }}
+                className="w-full px-3 py-2 rounded-xl text-xs font-medium text-neutral-200 hover:bg-neutral-800/80 flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                <Smartphone className="w-4 h-4 text-cyan-400" />
+                <span>AirDrop iPhone (QR)</span>
+              </button>
+
+              {shareUrl && (
+                <button
+                  onClick={handleCopyShareLink}
+                  className="w-full px-3 py-2 rounded-xl text-xs font-medium text-neutral-200 hover:bg-neutral-800/80 flex items-center gap-2.5 transition-colors cursor-pointer"
+                >
+                  {copiedLink ? (
+                    <>
+                      <Check className="w-4 h-4 text-emerald-400" />
+                      <span className="text-emerald-400">¡Enlace copiado!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4 text-neutral-400" />
+                      <span>Copiar enlace</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+              <div className="my-1 border-t border-neutral-800" />
+
+              <button
+                onClick={() => {
+                  onToggleMute();
+                }}
+                className="w-full px-3 py-2 rounded-xl text-xs font-medium text-neutral-300 hover:bg-neutral-800/80 flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                {isMuted ? (
+                  <>
+                    <VolumeX className="w-4 h-4 text-neutral-500" />
+                    <span>Activar sonido</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="w-4 h-4 text-neutral-300" />
+                    <span>Silenciar alertas</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </header>

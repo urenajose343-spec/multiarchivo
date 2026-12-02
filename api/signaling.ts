@@ -65,10 +65,19 @@ export default function handler(req: any, res: any) {
     if (!targetPeerId || !message) {
       return res.status(400).json({ error: 'targetPeerId and message required' });
     }
-    if (!messageQueues.has(targetPeerId)) {
-      messageQueues.set(targetPeerId, []);
+    if (targetPeerId === 'broadcast' || targetPeerId === 'all') {
+      for (const id of httpPeers.keys()) {
+        if (!messageQueues.has(id)) {
+          messageQueues.set(id, []);
+        }
+        messageQueues.get(id)!.push(message);
+      }
+    } else {
+      if (!messageQueues.has(targetPeerId)) {
+        messageQueues.set(targetPeerId, []);
+      }
+      messageQueues.get(targetPeerId)!.push(message);
     }
-    messageQueues.get(targetPeerId)!.push(message);
     return res.json({ deliveredVia: 'queue' });
   }
 

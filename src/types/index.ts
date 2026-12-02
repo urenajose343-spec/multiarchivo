@@ -91,3 +91,28 @@ export interface CloudVaultFile {
   expiresAt: number;
   downloadCount: number;
 }
+
+export interface ClipboardEntry {
+  id: string;
+  text: string;
+  senderName: string;
+  senderOs: DeviceOS;
+  senderDeviceType: DeviceType;
+  timestamp: number;
+  isUrl: boolean;
+}
+
+export interface AudioNote {
+  id: string;
+  blobUrl?: string;
+  base64Data?: string;
+  duration: number;
+  senderName: string;
+  senderOs: DeviceOS;
+  senderDeviceType: DeviceType;
+  timestamp: number;
+  size: number;
+  mimeType: string;
+}
+
+

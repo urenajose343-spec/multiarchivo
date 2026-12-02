@@ -1,0 +1,34 @@
+===================================================
+      DROPLINK - INSTALACION EN COMPUTADORA
+===================================================
+
+¡Gracias por descargar DropLink!
+Esta aplicacion te permite enviar y recibir archivos de gran tamano
+directamente entre tu computadora, iPhone, Android u otras computadoras
+sin limites de tamano ni cuentas.
+
+---------------------------------------------------
+OPCION 1: INSTALACION EN 1 CLIC COMO APP DE ESCRITORIO (RECOMENDADA)
+---------------------------------------------------
+1. Abre tu navegador (Google Chrome, Microsoft Edge, Brave o Safari).
+2. Entra a DropLink.
+3. En la barra de direcciones veras un icono de computadora/pantalla
+   con una flecha ("Instalar DropLink").
+4. Haz clic en "Instalar".
+5. ¡Listo! Se creara un icono en tu Escritorio y en tu menu de aplicaciones,
+   abriendose en su propia ventana independiente como un programa nativo.
+
+---------------------------------------------------
+OPCION 2: EJECUTAR ESTE PAQUETE PORTABLE EN TU EQUIPO
+---------------------------------------------------
+* En Windows:
+  Haz doble clic sobre el archivo "Iniciar-Windows.bat".
+
+* En macOS (Mac):
+  Haz doble clic sobre el archivo "Iniciar-Mac.command".
+
+* En Linux:
+  Ejecuta "./Iniciar-Mac-Linux.sh" en la terminal.
+
+DropLink se abrira inmediatamente en tu navegador y podras conectarte
+con tu iPhone enfocando el codigo QR o con otros dispositivos en la red.

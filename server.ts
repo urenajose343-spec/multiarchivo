@@ -57,9 +57,41 @@ setInterval(() => {
   }
 }, 10 * 60 * 1000);
 
-// Cloud Vault API Endpoints
+// In-memory latest clipboard item per room for late-joining or polling devices
+const latestClipboardByRoom = new Map<string, any>();
+
+// Health and Desktop Download Endpoints
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({ status: 'ok', timestamp: Date.now() });
+});
+
+app.get('/api/clipboard/latest', (req: Request, res: Response) => {
+  const room = ((req.query.room as string) || 'global').trim();
+  const latest = latestClipboardByRoom.get(room) || null;
+  res.json({ ok: true, entry: latest });
+});
+
+app.post('/api/clipboard/latest', (req: Request, res: Response) => {
+  const { roomCode, entry } = req.body || {};
+  const room = String(roomCode || 'global').trim();
+  if (!entry || !entry.text) {
+    return res.status(400).json({ ok: false, error: 'Falta texto de portapapeles' });
+  }
+  latestClipboardByRoom.set(room, entry);
+  res.json({ ok: true, entry });
+});
+
+app.get('/api/download-desktop', (_req: Request, res: Response) => {
+  const publicZip = path.join(__dirname, 'public', 'DropLink-Computadora.zip');
+  const distZip = path.join(__dirname, 'dist', 'DropLink-Computadora.zip');
+  const targetPath = fs.existsSync(publicZip) ? publicZip : fs.existsSync(distZip) ? distZip : '';
+
+  if (targetPath && fs.existsSync(targetPath)) {
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="DropLink-Computadora.zip"');
+    return fs.createReadStream(targetPath).pipe(res);
+  }
+  res.status(404).json({ error: 'Archivo instalable no encontrado' });
 });
 
 app.get('/api/vault/files', (req: Request, res: Response) => {
@@ -444,6 +476,68 @@ wss.on('connection', (ws: WebSocket) => {
                 fromPeerId: currentPeerId,
                 transferId: msg.transferId,
               })
+            );
+          }
+          break;
+        }
+
+        // Shared Clipboard sync across devices
+        case 'clipboard': {
+          if (msg.text) {
+            latestClipboardByRoom.set(currentRoom || 'global', {
+              id: msg.id,
+              text: msg.text,
+              senderName: msg.senderName,
+              senderOs: msg.senderOs,
+              senderDeviceType: msg.senderDeviceType,
+              timestamp: msg.timestamp || Date.now(),
+            });
+          }
+          if (msg.targetPeerId && msg.targetPeerId !== 'all') {
+            const targetPeer = peers.get(msg.targetPeerId);
+            if (targetPeer && targetPeer.ws.readyState === WebSocket.OPEN) {
+              targetPeer.ws.send(
+                JSON.stringify({
+                  ...msg,
+                  fromPeerId: currentPeerId,
+                })
+              );
+            }
+          } else {
+            // Broadcast clipboard item to all peers in the room
+            broadcastToRoom(
+              currentRoom,
+              {
+                ...msg,
+                fromPeerId: currentPeerId,
+              },
+              currentPeerId
+            );
+          }
+          break;
+        }
+
+        // Voice Note / Audio message sync across devices
+        case 'audio_note': {
+          if (msg.targetPeerId && msg.targetPeerId !== 'all') {
+            const targetPeer = peers.get(msg.targetPeerId);
+            if (targetPeer && targetPeer.ws.readyState === WebSocket.OPEN) {
+              targetPeer.ws.send(
+                JSON.stringify({
+                  ...msg,
+                  fromPeerId: currentPeerId,
+                })
+              );
+            }
+          } else {
+            // Broadcast audio note to all peers in the room
+            broadcastToRoom(
+              currentRoom,
+              {
+                ...msg,
+                fromPeerId: currentPeerId,
+              },
+              currentPeerId
             );
           }
           break;

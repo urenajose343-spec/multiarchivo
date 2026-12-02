@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { PeerInfo, DeviceOS, DeviceType } from '../types';
 import { DeviceIcon } from './DeviceIcons';
-import { QrCode, Copy, Check, Smartphone, Bluetooth } from 'lucide-react';
+import { Smartphone, Bluetooth } from 'lucide-react';
 import QRCode from 'qrcode';
 
 interface SimpleDeviceRadarProps {
@@ -15,7 +15,7 @@ interface SimpleDeviceRadarProps {
   onDeviceClick: (peer: PeerInfo) => void;
   onDropOnDevice: (peer: PeerInfo, files: FileList) => void;
   onOpenQR: () => void;
-  onScanBluetooth: () => void;
+  onScanBluetooth?: () => void;
   shareUrl: string;
 }
 
@@ -25,11 +25,9 @@ export function SimpleDeviceRadar({
   onDeviceClick,
   onDropOnDevice,
   onOpenQR,
-  onScanBluetooth,
   shareUrl,
 }: SimpleDeviceRadarProps) {
   const [dragOverPeerId, setDragOverPeerId] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [inlineQrUrl, setInlineQrUrl] = useState<string>('');
 
   React.useEffect(() => {
@@ -42,18 +40,8 @@ export function SimpleDeviceRadar({
     }
   }, [shareUrl]);
 
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   return (
-    <div className="w-full flex flex-col items-center justify-center py-8 sm:py-12 px-4">
+    <div className="w-full flex flex-col items-center justify-center py-4 sm:py-6 px-4">
       {/* If peers are available: Clean, Minimalist AirDrop Grid */}
       {peers.length > 0 ? (
         <div className="w-full max-w-2xl flex flex-col items-center">
@@ -126,16 +114,6 @@ export function SimpleDeviceRadar({
               );
             })}
           </div>
-
-          <div className="mt-10 flex items-center gap-3">
-            <button
-              onClick={onScanBluetooth}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium text-neutral-400 hover:text-blue-400 hover:bg-neutral-900 transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <Bluetooth className="w-3.5 h-3.5 text-blue-400" />
-              <span>Buscar por Bluetooth</span>
-            </button>
-          </div>
         </div>
       ) : (
         /* If no peers: Pure, Minimalist AirDrop Radar */
@@ -159,36 +137,8 @@ export function SimpleDeviceRadar({
             Buscando dispositivos cercanos...
           </p>
           <p className="text-xs text-neutral-500 mt-1 max-w-xs">
-            Abre este enlace en tu otro dispositivo o busca por Bluetooth:
+            Abre este enlace en tu otro dispositivo o escanea el código QR:
           </p>
-
-          {/* Quick Actions Row */}
-          <div className="mt-4 flex items-center gap-2">
-            <button
-              onClick={onScanBluetooth}
-              className="px-3.5 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-850 border border-neutral-800 text-xs font-medium text-neutral-200 hover:text-blue-400 flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Bluetooth className="w-3.5 h-3.5 text-blue-400" />
-              <span>Buscar por Bluetooth</span>
-            </button>
-
-            <button
-              onClick={handleCopy}
-              className="px-3 py-1.5 rounded-xl border border-neutral-800 bg-neutral-900/60 text-xs text-neutral-400 hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              {copied ? (
-                <>
-                  <Check className="w-3 h-3 text-emerald-400" />
-                  <span className="text-emerald-400">¡Copiado!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3 h-3" />
-                  <span>Copiar enlace</span>
-                </>
-              )}
-            </button>
-          </div>
 
           {/* Clean QR code */}
           <div className="mt-4 p-3.5 bg-neutral-900 border border-neutral-800 rounded-2xl flex flex-col items-center">
@@ -205,9 +155,9 @@ export function SimpleDeviceRadar({
                 Cargando...
               </div>
             )}
-            <p className="text-[11px] text-neutral-400 mt-2 flex items-center gap-1.5">
+            <p className="text-[11px] text-neutral-300 mt-2 flex items-center gap-1.5 font-medium">
               <Smartphone className="w-3 h-3 text-cyan-400" />
-              <span>Escanea con la cámara de tu móvil</span>
+              <span>Enfoca con la Cámara de tu iPhone para conectar</span>
             </p>
           </div>
         </div>

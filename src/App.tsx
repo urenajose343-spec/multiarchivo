@@ -5,6 +5,8 @@ import {
   PeerInfo,
   TransferSession,
   IncomingTransferRequest,
+  ClipboardEntry,
+  AudioNote,
 } from './types';
 import {
   detectDevice,
@@ -25,11 +27,18 @@ import { SimpleHeader } from './components/SimpleHeader';
 import { SimpleDeviceRadar } from './components/SimpleDeviceRadar';
 import { SimpleTransferCard } from './components/SimpleTransferCard';
 import { SimpleQRModal } from './components/SimpleQRModal';
+import { SimpleClipboard } from './components/SimpleClipboard';
+import { HomeClipboardCard } from './components/HomeClipboardCard';
+import { ClipboardToast } from './components/ClipboardToast';
+import { AudioVoiceModal } from './components/AudioVoiceModal';
+import { AudioVoiceToast } from './components/AudioVoiceToast';
+import { base64ToBlobUrl, RecordingResult } from './utils/audioRecorder';
 import {
   scanBluetoothDevice,
   streamFileOverBluetooth,
   BluetoothDeviceInfo,
 } from './utils/bluetooth';
+import { requestWakeLock, releaseWakeLock } from './utils/wakelock';
 import { UploadCloud } from 'lucide-react';
 
 export default function App() {
@@ -56,7 +65,59 @@ export default function App() {
   const [peers, setPeers] = useState<PeerInfo[]>([]);
   const [isMutedState, setIsMutedState] = useState(() => getMuted());
   const [isQROpen, setIsQROpen] = useState(false);
+  const [isClipboardOpen, setIsClipboardOpen] = useState(false);
+  const [clipboardEntries, setClipboardEntries] = useState<ClipboardEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem('droplink_clipboard');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeClipboardToast, setActiveClipboardToast] = useState<ClipboardEntry | null>(null);
   const [isDraggingOverScreen, setIsDraggingOverScreen] = useState(false);
+
+  // Persist clipboard entries locally (up to 50 items)
+  useEffect(() => {
+    try {
+      localStorage.setItem('droplink_clipboard', JSON.stringify(clipboardEntries.slice(0, 50)));
+    } catch {}
+  }, [clipboardEntries]);
+
+  // Auto-dismiss clipboard toast after 6 seconds
+  useEffect(() => {
+    if (!activeClipboardToast) return;
+    const timer = setTimeout(() => {
+      setActiveClipboardToast(null);
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [activeClipboardToast]);
+
+  const [isAudioOpen, setIsAudioOpen] = useState(false);
+  const [audioNotes, setAudioNotes] = useState<AudioNote[]>(() => {
+    try {
+      const saved = localStorage.getItem('droplink_audios');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return parsed.map((item: any) => ({
+          ...item,
+          blobUrl: item.base64Data ? base64ToBlobUrl(item.base64Data, item.mimeType || 'audio/webm') : '',
+        }));
+      }
+      return [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeAudioToast, setActiveAudioToast] = useState<AudioNote | null>(null);
+
+  // Persist audio notes locally (up to 30 items)
+  useEffect(() => {
+    try {
+      const toSave = audioNotes.slice(0, 30).map(({ blobUrl, ...rest }) => rest);
+      localStorage.setItem('droplink_audios', JSON.stringify(toSave));
+    } catch {}
+  }, [audioNotes]);
 
   // Transfers (auto-accepted without manual prompt)
   const [transferSession, setTransferSession] = useState<TransferSession | null>(null);
@@ -152,11 +213,222 @@ export default function App() {
     }).catch((err) => console.warn('HTTP signaling send error:', err));
   }, []);
 
+  const lastSyncedClipboardRef = useRef<string>('');
+
+  // Send clipboard content to all connected devices in the room
+  const handleSendClipboard = useCallback(
+    (text: string) => {
+      if (!text || !text.trim()) return;
+      const trimmed = text.trim();
+      lastSyncedClipboardRef.current = trimmed;
+      const isUrl = /^(https?:\/\/|www\.)[^\s/$.?#].[^\s]*$/i.test(trimmed);
+      const entry: ClipboardEntry = {
+        id: 'clip-' + Math.random().toString(36).substring(2, 9),
+        text: trimmed,
+        senderName: deviceName,
+        senderOs: deviceInfo.os,
+        senderDeviceType: deviceInfo.deviceType,
+        timestamp: Date.now(),
+        isUrl,
+      };
+
+      setClipboardEntries((prev) => [entry, ...prev.filter((e) => e.text !== entry.text)].slice(0, 50));
+
+      sendSignaling('all', {
+        type: 'clipboard',
+        targetPeerId: 'all',
+        id: entry.id,
+        text: entry.text,
+        senderName: deviceName,
+        senderOs: deviceInfo.os,
+        senderDeviceType: deviceInfo.deviceType,
+        timestamp: entry.timestamp,
+      });
+
+      // Also persist latest clipboard in room store for polling / late-joining devices
+      fetch('/api/clipboard/latest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomCode, entry }),
+      }).catch(() => {});
+
+      playRadarPing();
+    },
+    [deviceName, deviceInfo, roomCode, sendSignaling]
+  );
+
+  // Pull latest remote clipboard on demand
+  const handleFetchRemoteClipboard = useCallback(async (): Promise<ClipboardEntry | null> => {
+    try {
+      const res = await fetch(`/api/clipboard/latest?room=${encodeURIComponent(roomCode)}`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data?.entry?.text) {
+        const trimmed = String(data.entry.text).trim();
+        const isUrl = /^(https?:\/\/|www\.)[^\s/$.?#].[^\s]*$/i.test(trimmed);
+        const entry: ClipboardEntry = {
+          id: data.entry.id || 'clip-' + Math.random().toString(36).substring(2, 9),
+          text: trimmed,
+          senderName: data.entry.senderName || 'Dispositivo remoto',
+          senderOs: data.entry.senderOs || 'other',
+          senderDeviceType: data.entry.senderDeviceType || 'mobile',
+          timestamp: data.entry.timestamp || Date.now(),
+          isUrl,
+        };
+        setClipboardEntries((prev) => [entry, ...prev.filter((e) => e.text !== entry.text)].slice(0, 50));
+        return entry;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }, [roomCode]);
+
+  // Listen to Ctrl+C / Cmd+C ('copy' event) in the browser to auto-sync copied text
+  useEffect(() => {
+    const onCopyCapture = (event: ClipboardEvent) => {
+      try {
+        let selectedText = window.getSelection()?.toString() || '';
+
+        if (!selectedText) {
+          const activeEl = document.activeElement;
+          if (
+            activeEl &&
+            (activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement)
+          ) {
+            const start = activeEl.selectionStart ?? 0;
+            const end = activeEl.selectionEnd ?? 0;
+            if (end > start) {
+              selectedText = activeEl.value.substring(start, end);
+            }
+          }
+        }
+
+        if (!selectedText && event.clipboardData) {
+          selectedText = event.clipboardData.getData('text/plain') || '';
+        }
+
+        const trimmed = selectedText.trim();
+        if (trimmed && trimmed !== lastSyncedClipboardRef.current) {
+          handleSendClipboard(trimmed);
+        }
+      } catch {}
+    };
+
+    document.addEventListener('copy', onCopyCapture);
+    return () => {
+      document.removeEventListener('copy', onCopyCapture);
+    };
+  }, [handleSendClipboard]);
+
+  const handleClearClipboard = useCallback(() => {
+    setClipboardEntries([]);
+    lastSyncedClipboardRef.current = '';
+    try {
+      localStorage.removeItem('droplink_clipboard');
+    } catch {}
+  }, []);
+
+  // Send Audio / Voice Note
+  const handleSendAudioNote = useCallback(
+    (result: RecordingResult, targetPeerId: string = 'all') => {
+      const id = 'aud-' + Math.random().toString(36).substring(2, 9);
+      const note: AudioNote = {
+        id,
+        blobUrl: result.blobUrl,
+        base64Data: result.base64,
+        duration: result.duration,
+        senderName: deviceName,
+        senderOs: deviceInfo.os,
+        senderDeviceType: deviceInfo.deviceType,
+        timestamp: Date.now(),
+        size: result.blob.size,
+        mimeType: result.mimeType,
+      };
+
+      setAudioNotes((prev) => [note, ...prev.filter((n) => n.id !== note.id)].slice(0, 30));
+
+      sendSignaling(targetPeerId, {
+        type: 'audio_note',
+        targetPeerId,
+        id: note.id,
+        base64Data: note.base64Data,
+        duration: note.duration,
+        size: note.size,
+        mimeType: note.mimeType,
+        senderName: deviceName,
+        senderOs: deviceInfo.os,
+        senderDeviceType: deviceInfo.deviceType,
+        timestamp: note.timestamp,
+      });
+
+      playRadarPing();
+    },
+    [deviceName, deviceInfo, sendSignaling]
+  );
+
+  const handleClearAudioNotes = useCallback(() => {
+    audioNotes.forEach((n) => {
+      if (n.blobUrl) URL.revokeObjectURL(n.blobUrl);
+    });
+    setAudioNotes([]);
+    try {
+      localStorage.removeItem('droplink_audios');
+    } catch {}
+  }, [audioNotes]);
+
   // Dispatcher for incoming signaling messages (both from WebSocket and HTTP polling)
   const handleIncomingMessage = useCallback(
     async (msg: any) => {
       try {
         switch (msg.type) {
+          case 'audio_note': {
+            if (msg.base64Data) {
+              const blobUrl = base64ToBlobUrl(msg.base64Data, msg.mimeType || 'audio/webm');
+              const note: AudioNote = {
+                id: msg.id || 'aud-' + Math.random().toString(36).substring(2, 9),
+                blobUrl,
+                base64Data: msg.base64Data,
+                duration: msg.duration || 1,
+                senderName: msg.senderName || 'Dispositivo',
+                senderOs: msg.senderOs || 'other',
+                senderDeviceType: msg.senderDeviceType || 'mobile',
+                timestamp: msg.timestamp || Date.now(),
+                size: msg.size || 0,
+                mimeType: msg.mimeType || 'audio/webm',
+              };
+
+              setAudioNotes((prev) => [note, ...prev.filter((n) => n.id !== note.id)].slice(0, 30));
+              setActiveAudioToast(note);
+              playRequestChime();
+            }
+            break;
+          }
+          case 'clipboard': {
+            if (msg.text && typeof msg.text === 'string') {
+              const trimmed = msg.text.trim();
+              const isUrl = /^(https?:\/\/|www\.)[^\s/$.?#].[^\s]*$/i.test(trimmed);
+              const entry: ClipboardEntry = {
+                id: msg.id || 'clip-' + Math.random().toString(36).substring(2, 9),
+                text: trimmed,
+                senderName: msg.senderName || 'Dispositivo',
+                senderOs: msg.senderOs || 'other',
+                senderDeviceType: msg.senderDeviceType || 'mobile',
+                timestamp: msg.timestamp || Date.now(),
+                isUrl,
+              };
+
+              setClipboardEntries((prev) => [entry, ...prev.filter((e) => e.text !== entry.text)].slice(0, 50));
+              setActiveClipboardToast(entry);
+              playRequestChime();
+
+              // Auto-copy to receiver system clipboard if window has focus
+              if (typeof document !== 'undefined' && document.hasFocus() && navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(trimmed).catch(() => {});
+              }
+            }
+            break;
+          }
           case 'room_state': {
             setPeers(msg.peers || []);
             break;
@@ -839,6 +1111,7 @@ export default function App() {
       transport: 'webrtc',
     };
 
+    requestWakeLock();
     setTransferSession(newSession);
 
     // Setup receiver WebRTC
@@ -1040,6 +1313,7 @@ export default function App() {
             }
           : null
       );
+      releaseWakeLock();
       playSuccessChime();
     }
 
@@ -1111,6 +1385,7 @@ export default function App() {
       } catch (e) {}
     });
     activeBlobUrlsRef.current = [];
+    releaseWakeLock();
     setTransferSession(null);
   };
 
@@ -1150,6 +1425,7 @@ export default function App() {
         ref={fileInputRef}
         type="file"
         multiple
+        accept="*/*"
         className="hidden"
         onChange={handleFileInputChange}
       />
@@ -1178,11 +1454,18 @@ export default function App() {
         onToggleMute={handleToggleMute}
         onOpenQR={() => setIsQROpen(true)}
         onScanBluetooth={handleScanBluetooth}
+        onToggleClipboard={() => setIsClipboardOpen((prev) => !prev)}
+        isClipboardOpen={isClipboardOpen}
+        clipboardCount={clipboardEntries.length}
+        onToggleAudio={() => setIsAudioOpen((prev) => !prev)}
+        isAudioOpen={isAudioOpen}
+        audioCount={audioNotes.length}
+        shareUrl={shareUrl}
         peersCount={peers.length}
       />
 
       {/* Center Stage: Simple Radar & Device Bubbles */}
-      <main className="flex-1 max-w-4xl w-full mx-auto flex items-center justify-center px-4">
+      <main className="flex-1 max-w-4xl w-full mx-auto flex flex-col items-center justify-center px-4 py-4">
         <SimpleDeviceRadar
           peers={peers}
           myDevice={{
@@ -1197,6 +1480,14 @@ export default function App() {
           onScanBluetooth={handleScanBluetooth}
           shareUrl={shareUrl}
         />
+
+        {/* Universal Clipboard visible on home screen */}
+        <HomeClipboardCard
+          entries={clipboardEntries}
+          onSendText={handleSendClipboard}
+          onFetchRemote={handleFetchRemoteClipboard}
+          onOpenFull={() => setIsClipboardOpen(true)}
+        />
       </main>
 
       {/* Real-time Transfer Card */}
@@ -1208,12 +1499,54 @@ export default function App() {
         />
       )}
 
-
       {/* Mobile QR Pairing Modal */}
       {isQROpen && (
         <SimpleQRModal
           shareUrl={shareUrl}
           onClose={() => setIsQROpen(false)}
+        />
+      )}
+
+      {/* Universal Clipboard Modal / History Drawer */}
+      {isClipboardOpen && (
+        <SimpleClipboard
+          entries={clipboardEntries}
+          onSendText={handleSendClipboard}
+          onFetchRemote={handleFetchRemoteClipboard}
+          onClearHistory={handleClearClipboard}
+          onClose={() => setIsClipboardOpen(false)}
+        />
+      )}
+
+      {/* Floating Incoming Clipboard Alert Toast */}
+      {activeClipboardToast && (
+        <ClipboardToast
+          entry={activeClipboardToast}
+          onClose={() => setActiveClipboardToast(null)}
+        />
+      )}
+
+      {/* Audio / Voice Note Modal */}
+      {isAudioOpen && (
+        <AudioVoiceModal
+          notes={audioNotes}
+          peers={peers}
+          myDeviceName={deviceName}
+          onSendAudioNote={handleSendAudioNote}
+          onClearHistory={handleClearAudioNotes}
+          onClose={() => setIsAudioOpen(false)}
+        />
+      )}
+
+      {/* Floating Incoming Audio / Voice Note Toast */}
+      {activeAudioToast && (
+        <AudioVoiceToast
+          note={activeAudioToast}
+          onOpenPanel={() => {
+            setActiveAudioToast(null);
+            setIsAudioOpen(true);
+          }}
+          onClose={() => setActiveAudioToast(null)}
         />
       )}
 
